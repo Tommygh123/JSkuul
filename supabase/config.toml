@@ -1,0 +1,23 @@
+project_id = "JSkull"
+[api]
+port = 59321
+[db]
+port = 59322
+shadow_port = 59320
+major_version = 17
+[db.seed]
+enabled = false
+[studio]
+port = 59323
+[local_smtp]
+enabled = true
+port = 59324
+[auth]
+site_url = "http://localhost:5190"
+enable_signup = true
+[auth.email]
+enable_signup = true
+enable_confirmations = false
+[analytics]
+enabled = false
+

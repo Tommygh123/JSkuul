@@ -1,0 +1,11 @@
+create table public.school_records(id uuid primary key default gen_random_uuid(), institution_id uuid not null references public.institutions(id), kind text not null check(kind in ('profile','year','term','section','programme','student','guardian','teacher','fee')), data jsonb not null check(jsonb_typeof(data)='object'), created_at timestamptz not null default now());
+alter table public.school_records enable row level security;
+revoke all on public.school_records from anon, authenticated;
+grant select,insert,update,delete on public.school_records to authenticated;
+create policy owner_records on public.school_records for all to authenticated using(public.is_school_owner(institution_id)) with check(public.is_school_owner(institution_id));
+create index school_records_lookup on public.school_records(institution_id,kind);
+create unique index school_student_number on public.school_records(institution_id,lower(data->>'number')) where kind='student';
+create unique index school_profile_single on public.school_records(institution_id) where kind='profile';
+create function public.school_set_status(i uuid,s text) returns void language plpgsql security definer set search_path='' as $$ begin if not public.is_platform_admin() then raise exception 'Platform administrator required'; end if; if s not in ('active','suspended') then raise exception 'Invalid status'; end if; update public.institutions set status=s where id=i; end $$;
+revoke all on function public.school_set_status(uuid,text) from public;
+grant execute on function public.school_set_status(uuid,text) to authenticated;

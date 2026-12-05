@@ -1,0 +1,9 @@
+.learning-gallery .gallery-consent-required {background:#fff4d1;color:#694600;padding:14px;border:1px solid #d8a73e;border-radius:8px;grid-column:1/-1;display:flex;flex-direction:column;gap:8px;}
+.learning-gallery .gallery-consent-required input {background:white;color:#172b3d;}
+.learning-gallery .gallery-consent-required small {line-height:1.5;color:#694600;}
+.learning-gallery .gallery-grid img {max-width:100%;height:auto;object-fit:contain;}
+
+.learning-gallery .gallery-grid audio,.learning-gallery .gallery-grid video {display:block;width:100%;max-width:100%;margin:12px 0;}
+.learning-gallery .gallery-grid video {max-height:420px;background:#111;object-fit:contain;}
+.learning-gallery .gallery-required-field {background:#fff4d1;color:#694600;padding:10px;border:1px solid #d8a73e;border-radius:8px;}
+.learning-gallery .gallery-required-field input,.learning-gallery .gallery-required-field select {background:#fff;color:#172b3d;}

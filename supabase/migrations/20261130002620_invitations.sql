@@ -1,0 +1,31 @@
+create table public.school_invitations(id uuid primary key default gen_random_uuid(), institution_id uuid not null references public.institutions, email text not null, full_name text not null, role_code text not null, categories text[] not null, token_hash text not null unique, expires_at timestamptz not null default now()+interval '72 hours', status text not null default 'pending', created_at timestamptz default now());
+alter table public.school_invitations enable row level security;
+revoke all on public.school_invitations from anon,authenticated;
+create function public.school_custom_role(i uuid,n text) returns text language plpgsql security definer set search_path='' as $$ declare c text; begin
+if not public.is_school_owner(i) then raise exception 'Owner required'; end if;
+if length(trim(n)) not between 2 and 80 then raise exception 'Enter role name'; end if;
+c:='custom_'||replace(gen_random_uuid()::text,'-',''); insert into public.roles(institution_id,name,code) values(i,trim(n),c); return c; end $$;
+create function public.school_custom_roles(i uuid) returns table(code text,name text) language plpgsql security definer set search_path='' as $$ begin if not public.is_school_owner(i) then raise exception 'Owner required'; end if; return query select r.code,r.name from public.roles r where r.institution_id=i and r.code like 'custom\_%' and r.is_active; end $$;
+create function public.school_invite(i uuid,e text,n text,r text,c text[],h text) returns uuid language plpgsql security definer set search_path='' as $$ declare k uuid; begin
+if not public.is_school_owner(i) then raise exception 'Owner required'; end if;
+if length(trim(n)) not between 1 and 160 or e !~ '^[^@ ]+@[^@ ]+\.[^@ ]+$' or h !~ '^[a-f0-9]{64}$' then raise exception 'Invalid invitation details'; end if;
+if not (r in ('deputy_owner','administrator','category_head','admissions','teacher','accountant','cashier','auditor','librarian','nanny') or exists(select 1 from public.roles x where x.institution_id=i and x.code=r and x.code like 'custom\_%' and x.is_active)) then raise exception 'Invalid role'; end if;
+if coalesce(cardinality(c),0)=0 or exists(select 1 from unnest(c) z where z is null or not exists(select 1 from public.school_categories s where s.institution_id=i and s.category=z)) or (r='nanny' and c is distinct from array['preschool']::text[]) then raise exception 'Invalid categories'; end if;
+insert into public.school_invitations(institution_id,email,full_name,role_code,categories,token_hash) values(i,lower(trim(e)),trim(n),r,c,h) returning id into k; return k; end $$;
+create function public.school_invitation_list(i uuid) returns table(id uuid,email text,full_name text,role_code text,categories text[],status text,expires_at timestamptz) language plpgsql security definer set search_path='' as $$ begin if not public.is_school_owner(i) then raise exception 'Owner required'; end if; return query select v.id,v.email,v.full_name,v.role_code,v.categories,case when v.status='pending' and v.expires_at<=now() then 'expired' else v.status end,v.expires_at from public.school_invitations v where v.institution_id=i order by v.created_at desc; end $$;
+create function public.school_revoke_invite(i uuid,k uuid) returns void language plpgsql security definer set search_path='' as $$ begin if not public.is_school_owner(i) then raise exception 'Owner required'; end if; update public.school_invitations set status='revoked' where institution_id=i and id=k and status='pending'; end $$;
+create function public.school_accept_invite(h text) returns uuid language plpgsql security definer set search_path='' as $$ declare v public.school_invitations%rowtype; uid uuid:=auth.uid(); rid uuid; begin
+select * into v from public.school_invitations where token_hash=encode(sha256(convert_to(h,'UTF8')),'hex') for update;
+if not found or v.status<>'pending' or v.expires_at<=now() then raise exception 'Invitation invalid or expired'; end if;
+if uid is null or not exists(select 1 from auth.users a where a.id=uid and lower(a.email)=v.email and a.email_confirmed_at is not null) then raise exception 'Sign in with the confirmed invited email'; end if;
+if not exists(select 1 from public.institutions s where s.id=v.institution_id and s.status='active') then raise exception 'School inactive'; end if;
+if exists(select 1 from public.institution_users u where u.institution_id=v.institution_id and u.user_id=uid) then raise exception 'Existing school account: contact Owner'; end if;
+if exists(select 1 from unnest(v.categories) c where not exists(select 1 from public.school_categories s where s.institution_id=v.institution_id and s.category=c)) then raise exception 'Categories changed'; end if;
+if v.role_code not like 'custom\_%' then insert into public.roles(institution_id,name,code) values(v.institution_id,initcap(replace(v.role_code,'_',' ')),v.role_code) on conflict(institution_id,code) do nothing; end if;
+select id into rid from public.roles where institution_id=v.institution_id and code=v.role_code and is_active; if rid is null then raise exception 'Role unavailable'; end if;
+insert into public.institution_users(institution_id,user_id,role_id,status,school_display_name) values(v.institution_id,uid,rid,'active',v.full_name);
+insert into public.school_user_categories select distinct v.institution_id,uid,c from unnest(v.categories) c;
+update public.school_invitations set status='accepted' where id=v.id;
+insert into public.school_access_audit(institution_id,actor,target,action,detail) values(v.institution_id,uid,uid,'invitation_accepted',jsonb_build_object('role',v.role_code,'name',v.full_name,'categories',v.categories)); return v.institution_id; end $$;
+revoke all on function public.school_custom_role(uuid,text),public.school_custom_roles(uuid),public.school_invite(uuid,text,text,text,text[],text),public.school_invitation_list(uuid),public.school_revoke_invite(uuid,uuid),public.school_accept_invite(text) from public,anon;
+grant execute on function public.school_custom_role(uuid,text),public.school_custom_roles(uuid),public.school_invite(uuid,text,text,text,text[],text),public.school_invitation_list(uuid),public.school_revoke_invite(uuid,uuid),public.school_accept_invite(text) to authenticated;

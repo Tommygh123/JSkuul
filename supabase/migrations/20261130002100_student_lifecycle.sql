@@ -1,0 +1,26 @@
+create table public.school_student_events(id uuid primary key default gen_random_uuid(),institution_id uuid not null references public.institutions(id),student_id uuid not null references public.school_records(id),old_data jsonb not null,new_data jsonb not null,reason text not null,actor uuid default auth.uid(),created_at timestamptz default now());
+create table public.school_guardian_links(institution_id uuid not null references public.institutions(id),guardian_id uuid not null references public.school_records(id),student_id uuid not null references public.school_records(id),relationship text not null default 'guardian',status text not null default 'active' check(status in ('active','revoked')),primary key(guardian_id,student_id));
+alter table public.school_student_events enable row level security;
+alter table public.school_guardian_links enable row level security;
+revoke all on public.school_student_events,public.school_guardian_links from anon,authenticated;
+grant select on public.school_student_events to authenticated;
+grant select,insert,update on public.school_guardian_links to authenticated;
+create policy events_owner on public.school_student_events for select to authenticated using(public.is_school_owner(institution_id));
+create policy links_owner on public.school_guardian_links for all to authenticated using(public.is_school_owner(institution_id)) with check(public.is_school_owner(institution_id) and exists(select 1 from public.school_records r where r.id=guardian_id and r.institution_id=school_guardian_links.institution_id and r.kind='guardian') and exists(select 1 from public.school_records r where r.id=student_id and r.institution_id=school_guardian_links.institution_id and r.kind='student'));
+insert into public.school_guardian_links(institution_id,guardian_id,student_id) select g.institution_id,g.id,s.id from public.school_records g join public.school_records s on s.id::text=g.data->>'student' and s.institution_id=g.institution_id and s.kind='student' where g.kind='guardian' on conflict do nothing;
+create function public.school_change_student(p_school uuid,p_student uuid,p_class uuid,p_year uuid,p_status text,p_reason text) returns void language plpgsql security definer set search_path='' as $$ declare d jsonb; n jsonb; c text; begin
+if not public.is_school_owner(p_school) then raise exception 'Owner required'; end if;
+if p_status is null or p_status not in ('active','withdrawn','graduated','transferred') or coalesce(trim(p_reason),'')='' then raise exception 'Invalid status or reason'; end if;
+select data into d from public.school_records where id=p_student and institution_id=p_school and kind='student' for update;
+if not found then raise exception 'Student not found'; end if;
+select category into c from public.school_classes where id=p_class and institution_id=p_school;
+if not found then raise exception 'Invalid class'; end if;
+if p_year is not null and not exists(select 1 from public.school_records where id=p_year and institution_id=p_school and kind='year') then raise exception 'Invalid year'; end if;
+n:=d||jsonb_build_object('class',p_class,'category',c,'status',p_status);
+if d->>'class' is distinct from p_class::text then n:=n-'section'-'programme'; end if;
+if p_year is not null then n:=n||jsonb_build_object('year',p_year); end if;
+update public.school_records set data=n where id=p_student;
+insert into public.school_student_events(institution_id,student_id,old_data,new_data,reason) values(p_school,p_student,d,n,p_reason);
+end $$;
+revoke all on function public.school_change_student(uuid,uuid,uuid,uuid,text,text) from public;
+grant execute on function public.school_change_student(uuid,uuid,uuid,uuid,text,text) to authenticated;

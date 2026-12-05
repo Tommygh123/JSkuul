@@ -1,0 +1,12 @@
+import React,{useEffect,useState} from 'react';
+import {supabase as db} from './lib/supabase';
+import {GuidedField,useTemplates,optionsFor} from './PreschoolTemplates';
+const fields=['Participation','Outdoor play','Meals / water','Rest / toileting / hygiene','Mood / wellbeing'];
+export default function DailyCare({id,child,date,childClass}){
+ const [saved,S]=useState({}),[draft,D]=useState({}),[busy,B]=useState(false),[ready,R]=useState(false),[msg,M]=useState(''),[version,V]=useState(0);const templates=useTemplates(id);
+ async function load(){R(false);const r=await db.from('ecd_records').select('data').eq('institution_id',id).eq('child_id',child).eq('kind','care').eq('observed_on',date).order('created_at',{ascending:false}).order('id',{ascending:false}).limit(1);if(r.error){M(r.error.message);return}const data=r.data?.[0]?.data||{};S(data);D(data);V(x=>x+1);R(true)}
+ useEffect(()=>{load()},[id,child,date]);
+ const changed=fields.filter(k=>draft[k]?.trim()&&draft[k]!==saved[k]);
+ async function save(keys){if(busy||!ready)return;const patch=Object.fromEntries(keys.filter(k=>changed.includes(k)).map(k=>[k,draft[k]]));if(!Object.keys(patch).length)return;B(true);M('');try{const r=await db.from('ecd_records').insert({institution_id:id,child_id:child,kind:'care',observed_on:date,data:patch}).select('data').single();if(r.error)throw r.error;S(r.data.data);D(old=>({...r.data.data,...Object.fromEntries(changed.filter(k=>!keys.includes(k)).map(k=>[k,old[k]]))}));M('Care update saved')}catch(e){M(e.message)}finally{B(false)}}
+ return <article><h3>Care & wellbeing</h3><p>Attendance and handover are managed in Check-in & check-out. Save each activity when completed.</p><p><b>Attendance:</b> {saved.Attendance||'Not recorded'} · <b>Arrival:</b> {saved['Arrival time']||'—'} · <b>Departure:</b> {saved['Departure time']||'—'}</p><button type="button" disabled={busy} onClick={load}>Refresh saved records</button>{msg&&<p role="status">{msg}</p>}<div className="ecd-grid">{fields.map(k=><article key={k}><GuidedField key={k+version} field={k} value={draft[k]} options={optionsFor(templates.rows,k,childClass)} onChange={v=>D(o=>({...o,[k]:v}))}/><p>{saved[k]?`Saved: ${saved[k]}`:'Not recorded'}</p><button type="button" disabled={busy||!ready||!changed.includes(k)} onClick={()=>save([k])}>Save {k}</button></article>)}</div><p>{fields.filter(k=>saved[k]).length} of {fields.length} activities recorded</p><button type="button" disabled={busy||!ready||!changed.length} onClick={()=>save(changed)}>Save all changes</button></article>
+}
