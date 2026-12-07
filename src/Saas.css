@@ -3,3 +3,5 @@
 .js-direct-workspace{max-width:1600px;width:100%;padding:16px clamp(12px,2vw,32px)}
 .js-direct-workspace > .category-shell:first-child,.js-direct-workspace > .ops:first-child{margin-top:0}
 @media(max-width:700px){.js-direct-workspace{padding:10px}}
+
+.js-owner-register{max-width:540px;margin:32px auto;padding:clamp(20px,5vw,42px);background:white;border:1px solid #dce5e9;border-radius:20px;box-sizing:border-box;color:#123449}.js-owner-register .js-back{background:transparent;color:#176b70;padding:8px 0}.js-trial-banner{background:#10364b;color:#f5d080;padding:18px;border-radius:12px;font-weight:700}.js-trial-steps{background:#e5f4ef;padding:12px;border-radius:8px;margin:16px 0;font-size:14px}.js-owner-register label{display:block;margin:12px 0}.js-owner-register input:not([type=checkbox]){width:100%;box-sizing:border-box}.js-owner-register input[type=checkbox]{width:auto}.js-owner-register form button{width:100%}
